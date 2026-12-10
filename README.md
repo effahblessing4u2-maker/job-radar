@@ -1,2 +1,23 @@
-# job-radar
-Checks remote VA/EA/operations job sources every 30 inutes and alerts on new roles
+# Job Radar
+
+Checks remote VA, EA, operations, admin and support roles every 30 minutes. Each batch of new roles opens a GitHub issue that @mentions the owner, so GitHub emails you and pushes to the GitHub mobile app. No secrets needed. Telegram and email are optional extras.
+
+Sources: 20four7VA (Breezy), CrewBloom, Pavago, Pearl Talent, FreedUp, Impact Clients, QuickTeam, ReWorks and more (Workable), Assist World (Lever), Crisp Recruit and Extenteam (Greenhouse), Rwazi (Ashby), Remote Latinos, Remote4Africa, Himalayas, We Work Remotely, Jobicy and RemoteOK.
+
+## Setup (about 10 minutes)
+
+1. **Telegram bot.** In Telegram, message @BotFather, send `/newbot`, pick a name, and copy the token it gives you. Then send any message to your new bot, open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser and copy the number after `"chat":{"id":`.
+2. **Repo.** On GitHub, create a new **public** repository called `job-radar` (public = unlimited free Actions minutes; it holds only job links, nothing personal). Upload every file from this folder, keeping the folder structure (`.github/workflows/scan.yml` must keep its path).
+3. **Secrets.** Repo > Settings > Secrets and variables > Actions > New repository secret:
+   - `TELEGRAM_BOT_TOKEN`: the token from step 1
+   - `TELEGRAM_CHAT_ID`: the number from step 1
+   - Optional email instead of, or as well as, Telegram: `SMTP_USER` (your Gmail), `SMTP_APP_PASSWORD` (a Google app password), `ALERT_EMAIL_TO`.
+4. **Turn it on.** Actions tab > enable workflows > Job Radar > Run workflow. The first run only records what is already open (no alerts). From the next run on, you get only new roles.
+
+## Changing what it watches
+
+Edit the lists at the top of `scanner/scan.py`:
+- Add an agency: put the slug from its careers link in `WORKABLE`, `LEVER`, `GREENHOUSE`, `ASHBY` or `BREEZY`.
+- Change which titles count: `INCLUDE` and `EXCLUDE`.
+
+Every alert is also saved to `data/jobs.csv`, which Claude reads to add the roles to your tracker.
