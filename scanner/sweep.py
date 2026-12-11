@@ -45,7 +45,7 @@ SENIOR = re.compile(r"\bsenior\b|\bsr\.?\b|\blead\b|principal|director|head of|v
                     r"|chief (?!of staff)|\bstaff (engineer|accountant)|\bpartner\b|\bintern(ship)?\b|\bstudent\b", re.I)
 WORLD = re.compile(r"worldwide|anywhere|global|international|all countries|any (country|location)|world\b|everywhere"
                    r"|fully distributed|location independent|\bremote\s*\(?\s*(any|all)\b", re.I)
-AFRICA = re.compile(r"africa|ghana|accra|\bwat\b", re.I)
+AFRICA = re.compile(r"(?<!south )africa|ghana|accra|\bwat\b", re.I)
 EMEA_UK = re.compile(r"\bemea\b|europe|\beu\b|united kingdom|\buk\b|great britain|england|\bgmt\b|\bcet\b|\butc\s*[+-]?\s*[0-2]\b"
                      r"|\bbst\b|western europe", re.I)
 REMOTE = re.compile(r"remote|anywhere|worldwide|distributed|work from home|\bwfh\b|virtual|telecommut|home.?based", re.I)
@@ -56,11 +56,23 @@ FILLER = re.compile(r"remote|fully|100%|work from home|wfh|virtual|telecommute|h
                     r"|job|based|location|flexible|team|distributed|[^a-z]", re.I)
 
 
-def get(url, as_json=True, timeout=25):
-    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json, application/xml, */*"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        body = r.read().decode("utf-8", "replace")
-    return json.loads(body) if as_json else body
+def get(url, as_json=True, timeout=40):
+    for attempt in range(3):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json, application/xml, */*"})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                body = r.read().decode("utf-8", "replace")
+            return json.loads(body) if as_json else body
+        except urllib.error.HTTPError as e:
+            if e.code in (429, 502, 503, 504) and attempt < 2:
+                time.sleep(int(e.headers.get("Retry-After") or 0) or (8 if attempt == 0 else 25))
+                continue
+            raise
+        except (TimeoutError, urllib.error.URLError, ConnectionError):
+            if attempt < 2:
+                time.sleep(5)
+                continue
+            raise
 
 
 def j(title, location, url, posted=None, remote=None, pay=""):
@@ -117,6 +129,8 @@ def f_smartrecruiters(s):
         l = x.get("location") or {}
         loc = ", ".join(v for v in (l.get("city"), l.get("region"), l.get("country")) if v)
         rem = True if l.get("remote") else (False if l.get("hybrid") else None)
+        if rem and loc and not REMOTE.search(loc) and (l.get("city") or "").strip():
+            rem = None  # flag set on a city-based role: not trusted
         yield j(x.get("name"), loc, f"https://jobs.smartrecruiters.com/{s}/{x.get('id')}", parse_dt(x.get("releasedDate")), rem)
 
 
@@ -186,19 +200,19 @@ FETCH = {"greenhouse": f_greenhouse, "lever": f_lever, "ashby": f_ashby, "workab
 
 # ------------------------------------------------------------------ rules
 def eligibility(title, location, remote, agency):
-    """Rule 1. Returns a label, or None to drop the role."""
-    txt = f"{location} {title}"
-    if remote is False or (HYBRID.search(txt) and not WORLD.search(txt)):
+    """Rule 1. Returns a label, or None to drop the role. Region words are read from the location only."""
+    loc = location or ""
+    if remote is False or HYBRID.search(loc) or HYBRID.search(title):
         return None
-    if not (remote or REMOTE.search(txt) or WORLD.search(txt)):
+    if not (remote or REMOTE.search(loc) or REMOTE.search(title)):
         return None  # no sign it is remote: treat as on-site
-    if WORLD.search(txt):
+    if WORLD.search(loc):
         return "Worldwide"
-    if AFRICA.search(txt):
+    if AFRICA.search(loc):
         return "Africa/Ghana"
-    if EMEA_UK.search(txt):
+    if EMEA_UK.search(loc):
         return "UK/Europe/EMEA"
-    leftover = FILLER.sub("", location or "")
+    leftover = FILLER.sub("", loc)
     if len(leftover) >= 2:  # names a specific country, state or city that is not his region
         return "Agency (region listed, apply anyway)" if agency else None
     return "Remote (region not stated: check)"
@@ -294,6 +308,7 @@ def main():
     boards = [b for b in boards if dead.get(f"{b[0]}:{b[1]}", 0) < 3]
 
     seen = st["seen"]
+    boards_ok = set(st.get("boards_ok", []))
     new, stats, errors = [], {"boards": len(boards), "ok": 0, "failed": 0, "jobs_read": 0}, {}
     stamp = NOW.strftime("%Y-%m-%d %H:%M")
     with ThreadPoolExecutor(64) as ex:
@@ -303,11 +318,14 @@ def main():
             key_b = f"{ats}:{slug}"
             if err:
                 stats["failed"] += 1
-                errors[ats] = errors.get(ats, 0) + 1
+                ek = f"{ats} {err}"
+                errors[ek] = errors.get(ek, 0) + 1
                 if err.startswith("HTTP 404") or err.startswith("HTTP 410"):
                     dead[key_b] = dead.get(key_b, 0) + 1
                 continue
             dead.pop(key_b, None)
+            new_board = key_b not in boards_ok
+            boards_ok.add(key_b)
             stats["ok"] += 1
             stats["jobs_read"] += len(jobs)
             for x in jobs:
@@ -326,7 +344,7 @@ def main():
                 age = (NOW - posted).days if posted else None
                 if age is not None and age > MAX_AGE_DAYS:
                     continue
-                if first_run and (age is None or age > FIRST_RUN_AGE_DAYS):
+                if (first_run or new_board) and (age is None or age > FIRST_RUN_AGE_DAYS):
                     continue
                 if ck in radar_keys:
                     continue  # the 30-minute radar already reported it
@@ -337,6 +355,7 @@ def main():
     cutoff = time.time() - 60 * 86400
     st["seen"] = {k: v for k, v in seen.items() if v > cutoff}
     st["dead"] = dead
+    st["boards_ok"] = sorted(boards_ok)
     st["last_run"] = {"utc": stamp, **stats, "new": len(new), "errors_by_system": errors,
                       "seconds": int(time.time() - START)}
     os.makedirs(os.path.dirname(STATE), exist_ok=True)
