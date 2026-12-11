@@ -36,10 +36,10 @@ TIME_BUDGET = 140 * 60     # stop starting new requests after this many seconds
 START = time.time()
 
 # per-system parallel limits (polite: these are free public endpoints)
-LIMITS = {"greenhouse": 10, "lever": 6, "ashby": 8, "workable": 2, "smartrecruiters": 6, "recruitee": 8,
-          "personio": 6, "teamtailor": 6, "bamboohr": 10, "breezy": 6, "pinpoint": 4, "rippling": 6}
+LIMITS = {"greenhouse": 10, "lever": 6, "ashby": 8, "workable": 3, "smartrecruiters": 6, "recruitee": 8,
+          "personio": 3, "teamtailor": 6, "bamboohr": 10, "breezy": 6, "pinpoint": 4, "rippling": 6}
 SEMS = {k: threading.Semaphore(v) for k, v in LIMITS.items()}
-PAUSE = {"workable": 0.6}
+PAUSE = {"workable": 0.4, "personio": 0.3}
 
 SENIOR = re.compile(r"\bsenior\b|\bsr\.?\b|\blead\b|principal|director|head of|vice president|\bvp\b|\bsvp\b|\bevp\b"
                     r"|chief (?!of staff)|\bstaff (engineer|accountant)|\bpartner\b|\bintern(ship)?\b|\bstudent\b", re.I)
@@ -49,9 +49,9 @@ AFRICA = re.compile(r"(?<!south )africa|ghana|accra|\bwat\b", re.I)
 EMEA_UK = re.compile(r"\bemea\b|europe|\beu\b|united kingdom|\buk\b|great britain|england|\bgmt\b|\bcet\b|\butc\s*[+-]?\s*[0-2]\b"
                      r"|\bbst\b|western europe", re.I)
 REMOTE = re.compile(r"remote|anywhere|worldwide|distributed|work from home|\bwfh\b|virtual|telecommut|home.?based", re.I)
+USONLY = re.compile(r"\busa?\b|united states|u\.s\.|america|canada|\bcst\b|\best\b|\bpst\b|\bmst\b", re.I)
 HYBRID = re.compile(r"hybrid|on.?site|in.?office|office.?based", re.I)
-AGENCY = re.compile(r"assist|staffing|talent|virtual|\bva\b|outsourc|delegat|\bbpo\b|offshore|recruit|remote (team|staff)"
-                    r"|nearshore|placement|concierge", re.I)
+AGENCY = re.compile(r"assist|virtual|\bva\b|\bvas\b|outsourc|delegat|\bbpo\b|offshore|nearshore|remote (team|staff)|concierge", re.I)
 FILLER = re.compile(r"remote|fully|100%|work from home|wfh|virtual|telecommute|home.?based|first|friendly|only|position|role"
                     r"|job|based|location|flexible|team|distributed|[^a-z]", re.I)
 
@@ -206,7 +206,7 @@ def eligibility(title, location, remote, agency):
         return None
     if not (remote or REMOTE.search(loc) or REMOTE.search(title)):
         return None  # no sign it is remote: treat as on-site
-    if WORLD.search(loc):
+    if WORLD.search(loc) and not USONLY.search(loc):
         return "Worldwide"
     if AFRICA.search(loc):
         return "Africa/Ghana"
@@ -223,8 +223,15 @@ LANG = re.compile(r"russian|polish|swedish|norwegian|danish|finnish|turkish|hebr
                   r"|estonian|latvian|lithuanian|swahili|\bdach\b|nordic|francophone|hispanic|multilingual", re.I)
 
 
+NOT_HIM = re.compile(r"(?<!office )(?<!community )manager|clinical|clinician|\blpn\b|\blcsw\b|\bmedical assistant\b|nurse|pharm"
+                     r"|payroll|benefits|credential|procore|workday|\bepic\b|salesforce admin|system(s)? admin|platform admin"
+                     r"|technical|tier ?[23]|\bit\b|finance|financial|accounting|trader|underwrit|insurance agent|licensed"
+                     r"|warehouse|driver|technician|mechanic|\bcook\b|chef|caregiver|care assistant|teacher|tutor|security"
+                     r"|engineer|analyst|scientist|\bqa\b|quality assurance|counsel|legal assistant.*(attorney|bar)", re.I)
+
+
 def level_ok(title):
-    return not SENIOR.search(title) and not LANG.search(title)
+    return not SENIOR.search(title) and not LANG.search(title) and not NOT_HIM.search(title)
 
 
 # ------------------------------------------------------------------ probing names with no known careers page
@@ -311,8 +318,9 @@ def main():
     boards_ok = set(st.get("boards_ok", []))
     new, stats, errors = [], {"boards": len(boards), "ok": 0, "failed": 0, "jobs_read": 0}, {}
     stamp = NOW.strftime("%Y-%m-%d %H:%M")
-    with ThreadPoolExecutor(64) as ex:
-        futs = [ex.submit(check_board, *b) for b in boards]
+    pools = {a: ThreadPoolExecutor(LIMITS[a]) for a in LIMITS}
+    if True:
+        futs = [pools[b[0]].submit(check_board, *b) for b in boards if b[0] in pools]
         for fu in as_completed(futs):
             ats, slug, name, agency, jobs, err = fu.result()
             key_b = f"{ats}:{slug}"
@@ -352,6 +360,8 @@ def main():
                             "eligibility": elig, "title": t, "company": name, "location": x["location"] or "Remote",
                             "pay": x["pay"], "ats": ats, "url": x["url"], "agency": agency})
 
+    for pl in pools.values():
+        pl.shutdown(wait=False)
     cutoff = time.time() - 60 * 86400
     st["seen"] = {k: v for k, v in seen.items() if v > cutoff}
     st["dead"] = dead
