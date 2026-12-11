@@ -21,3 +21,11 @@ Edit the lists at the top of `scanner/scan.py`:
 - Change which titles count: `INCLUDE` and `EXCLUDE`.
 
 Every alert is also saved to `data/jobs.csv`, which Claude reads to add the roles to your tracker.
+
+## Daily company sweep
+
+`.github/workflows/company-sweep.yml` runs `scanner/sweep.py` once a day (05:17 UTC). It checks every company careers page in `data/companies.csv` (about 32,000 boards on Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee, Personio, Teamtailor, BambooHR, Breezy, Pinpoint and Rippling), plus the companies in `data/probe_names.txt`, whose careers systems it looks up once.
+
+Every role must pass four checks: remote and open to Worldwide / Africa-Ghana / UK-Europe-EMEA (or region not stated; agencies are kept whatever region they list), posted within 21 days and not senior, pay recorded when published, and the link goes to the company's own careers page. New matches go to `data/company_roles.csv` (full detail) and `data/jobs.csv` (the feed the scheduled tasks read), and a GitHub issue lists them.
+
+Company list sources: StoreSignal ATS job boards directory (https://github.com/storesignalhq/ats-job-boards, CC BY 4.0), datakit457/ats-company-slugs, ConorsCode/open-jobs-data (MIT), remoteintech/remote-jobs, and Blessing's own tracker.

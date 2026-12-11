@@ -230,8 +230,40 @@ def r4a_detail(slug):
     return job("Remote4Africa", title, company, loc, f"https://remote4africa.com/jobs/{slug}", posted, agency=False)
 
 
+def c_remotive():
+    """Remotive public API (boards list: free, worldwide roles common)."""
+    for cat in ("customer-support", "all-others", "business"):
+        d = get(f"https://remotive.com/api/remote-jobs?category={cat}&limit=150")
+        for x in d.get("jobs", []):
+            yield job("Remotive", x.get("title"), x.get("company_name"), x.get("candidate_required_location"), x.get("url"),
+                      parse_dt(x.get("publication_date")))
+        time.sleep(1.5)
+
+
+def c_workingnomads():
+    d = get("https://www.workingnomads.com/api/exposed_jobs/")
+    for x in d if isinstance(d, list) else []:
+        yield job("Working Nomads", x.get("title"), x.get("company_name"), x.get("location"), x.get("url"),
+                  parse_dt(x.get("pub_date")))
+
+
+def c_workable_search():
+    """Jobs by Workable: one search across every company on Workable (tens of thousands)."""
+    for q in ("executive assistant", "virtual assistant", "operations assistant", "administrative assistant",
+              "customer support", "client success", "operations coordinator", "personal assistant"):
+        d = get(f"https://jobs.workable.com/api/v1/jobs?query={urllib.parse.quote(q)}&workplace=remote")
+        for x in d.get("jobs", []) if isinstance(d, dict) else []:
+            comp = x.get("company") or {}
+            locs = x.get("locations") or ([x.get("location")] if x.get("location") else [])
+            loc = "; ".join((l.get("countryName") or l.get("country") or l.get("city") or "") if isinstance(l, dict) else str(l)
+                            for l in locs) or ("Remote" if x.get("remote") else "")
+            yield job("Jobs by Workable", x.get("title"), comp.get("title") or comp.get("name"), loc,
+                      x.get("url") or x.get("applyUrl"), parse_dt(x.get("created") or x.get("updated")))
+        time.sleep(2)
+
+
 COLLECTORS = [c_breezy, c_workable, c_lever, c_greenhouse, c_ashby, c_remote_latinos, c_remote4africa,
-              c_himalayas, c_wwr, c_jobicy, c_remoteok]
+              c_himalayas, c_wwr, c_jobicy, c_remoteok, c_remotive, c_workingnomads, c_workable_search]
 
 
 # ---------------------------------------------------------------- state, alerts
