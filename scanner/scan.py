@@ -263,12 +263,12 @@ def c_workable_search():
 
 
 # ---------------------------------------------------------------- LinkedIn (public guest search, no login)
-# Blessing's location rule for the big boards: the role must list Ghana, an African country or region (or EMEA),
+# Blessing's location rule for the big boards: the role must list Ghana or an African country or region,
 # or be a contract role. "Remote" alone is usually US-only, so it is not enough.
-LINKEDIN_QUERIES = ["executive assistant", "virtual assistant", "operations assistant", "administrative assistant",
-                    "operations coordinator", "customer support", "client success", "personal assistant",
-                    "project coordinator", "onboarding coordinator"]
-LINKEDIN_PLACES = ["Ghana", "Africa", "Europe, Middle East and Africa"]
+LINKEDIN_QUERIES = ['"executive assistant" OR "virtual assistant" OR "personal assistant" OR "administrative assistant"',
+                    '"operations assistant" OR "operations coordinator" OR "project coordinator" OR "onboarding coordinator"',
+                    '"customer support" OR "client success" OR "customer success" OR "client services"']
+LINKEDIN_PLACES = ["Ghana", "Africa"]
 AFRICA = re.compile(r"\bghana\b|accra|kumasi|africa|\bemea\b|nigeria|lagos|kenya|nairobi|egypt|morocco|rwanda|uganda"
                     r"|tanzania|ethiopia|zambia|zimbabwe|botswana|namibia|senegal|cameroon|ivory coast|c[oô]te d.ivoire"
                     r"|tunisia|algeria|mauritius|malawi|mozambique|sierra leone|liberia|gambia|togo|benin", re.I)
@@ -294,7 +294,7 @@ def c_linkedin():
     if os.environ.get("LINKEDIN_FORCE") != "1" and (NOW.hour % LINKEDIN_EVERY_HOURS or NOW.minute >= 30):
         return
     seen = set()
-    searches = [(q, {"location": p}, False) for q in LINKEDIN_QUERIES for p in LINKEDIN_PLACES]
+    searches = [(q, {"location": p, "start": st}, False) for q in LINKEDIN_QUERIES for p in LINKEDIN_PLACES for st in ("0", "10")]
     searches += [(q, {"f_JT": "C"}, True) for q in LINKEDIN_QUERIES]  # contract roles, any location
     for q, extra, contract in searches:
         params = {"keywords": q, "f_WT": "2", "f_TPR": "r86400", "start": "0", **extra}
@@ -309,8 +309,7 @@ def c_linkedin():
                 continue
             seen.add(c["id"])
             loc = c["location"] or "Not stated"
-            if AFRICA.search(loc) or (not contract and AFRICA.search(extra.get("location", "")) and
-                                       not re.search(r"united states|\bUSA?\b|canada|united kingdom|india|philippines", loc, re.I)):
+            if AFRICA.search(loc):  # the role itself must list Ghana or an African country or region
                 tag = "[Africa/Ghana]"
             elif contract:
                 tag = "[Contract]"
@@ -318,7 +317,7 @@ def c_linkedin():
                 continue
             yield job("LinkedIn", c["title"], c["company"], f"{tag} {loc}", f"https://www.linkedin.com/jobs/view/{c['id']}",
                       c["posted"])
-        time.sleep(4)
+        time.sleep(7)
 
 
 COLLECTORS = [c_breezy, c_workable, c_lever, c_greenhouse, c_ashby, c_remote_latinos, c_remote4africa,
