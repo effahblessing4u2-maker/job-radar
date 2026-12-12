@@ -262,8 +262,67 @@ def c_workable_search():
         time.sleep(2)
 
 
+# ---------------------------------------------------------------- LinkedIn (public guest search, no login)
+# Blessing's location rule for the big boards: the role must list Ghana, an African country or region (or EMEA),
+# or be a contract role. "Remote" alone is usually US-only, so it is not enough.
+LINKEDIN_QUERIES = ["executive assistant", "virtual assistant", "operations assistant", "administrative assistant",
+                    "operations coordinator", "customer support", "client success", "personal assistant",
+                    "project coordinator", "onboarding coordinator"]
+LINKEDIN_PLACES = ["Ghana", "Africa", "Europe, Middle East and Africa"]
+AFRICA = re.compile(r"\bghana\b|accra|kumasi|africa|\bemea\b|nigeria|lagos|kenya|nairobi|egypt|morocco|rwanda|uganda"
+                    r"|tanzania|ethiopia|zambia|zimbabwe|botswana|namibia|senegal|cameroon|ivory coast|c[oô]te d.ivoire"
+                    r"|tunisia|algeria|mauritius|malawi|mozambique|sierra leone|liberia|gambia|togo|benin", re.I)
+LINKEDIN_EVERY_HOURS = 3  # LinkedIn rate-limits hard: search every 3 hours, past 24 hours only
+
+
+def _li_cards(params):
+    url = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?" + urllib.parse.urlencode(params)
+    body = get(url, as_json=False, tries=1)
+    for card in body.split('data-entity-urn="urn:li:jobPosting:')[1:]:
+        jid = re.match(r"(\d+)", card)
+
+        def grab(cls, card=card):
+            m = re.search(r'class="[^"]*' + cls + r'[^"]*"[^>]*>(.*?)</(?:h3|h4|span)>', card, re.S)
+            return html.unescape(re.sub(r"<[^>]+>", "", m.group(1))).strip() if m else ""
+        t = re.search(r'<time[^>]*datetime="([0-9-]+)"', card)
+        if jid:
+            yield {"id": jid.group(1), "title": grab("base-search-card__title"), "company": grab("base-search-card__subtitle"),
+                   "location": grab("job-search-card__location"), "posted": parse_dt(t.group(1)) if t else None}
+
+
+def c_linkedin():
+    if os.environ.get("LINKEDIN_FORCE") != "1" and (NOW.hour % LINKEDIN_EVERY_HOURS or NOW.minute >= 30):
+        return
+    seen = set()
+    searches = [(q, {"location": p}, False) for q in LINKEDIN_QUERIES for p in LINKEDIN_PLACES]
+    searches += [(q, {"f_JT": "C"}, True) for q in LINKEDIN_QUERIES]  # contract roles, any location
+    for q, extra, contract in searches:
+        params = {"keywords": q, "f_WT": "2", "f_TPR": "r86400", "start": "0", **extra}
+        try:
+            cards = list(_li_cards(params))
+        except Exception as e:  # noqa: BLE001
+            if "429" in str(e):
+                raise RuntimeError("LinkedIn rate limit (429), will retry next window") from e
+            raise
+        for c in cards:
+            if c["id"] in seen:
+                continue
+            seen.add(c["id"])
+            loc = c["location"] or "Not stated"
+            if AFRICA.search(loc) or (not contract and AFRICA.search(extra.get("location", "")) and
+                                       not re.search(r"united states|\bUSA?\b|canada|united kingdom|india|philippines", loc, re.I)):
+                tag = "[Africa/Ghana]"
+            elif contract:
+                tag = "[Contract]"
+            else:
+                continue
+            yield job("LinkedIn", c["title"], c["company"], f"{tag} {loc}", f"https://www.linkedin.com/jobs/view/{c['id']}",
+                      c["posted"])
+        time.sleep(4)
+
+
 COLLECTORS = [c_breezy, c_workable, c_lever, c_greenhouse, c_ashby, c_remote_latinos, c_remote4africa,
-              c_himalayas, c_wwr, c_jobicy, c_remoteok, c_remotive, c_workingnomads, c_workable_search]
+              c_himalayas, c_wwr, c_jobicy, c_remoteok, c_remotive, c_workingnomads, c_workable_search, c_linkedin]
 
 
 # ---------------------------------------------------------------- state, alerts

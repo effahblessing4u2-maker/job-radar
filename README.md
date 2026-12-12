@@ -4,6 +4,8 @@ Checks remote VA, EA, operations, admin and support roles every 30 minutes. Each
 
 Sources: 20four7VA (Breezy), CrewBloom, Pavago, Pearl Talent, FreedUp, Impact Clients, QuickTeam, ReWorks and more (Workable), Assist World (Lever), Crisp Recruit and Extenteam (Greenhouse), Rwazi (Ashby), Remote Latinos, Remote4Africa, Himalayas, We Work Remotely, Jobicy and RemoteOK.
 
+LinkedIn (public job search, every 3 hours, past 24 hours): only roles that list Ghana, an African country or region (or EMEA), or contract roles. Remote alone is not enough, since it usually means US-only. Indeed blocks automated servers, so the nightly application task searches Indeed from Blessing's Mac with the same rule.
+
 ## Setup (about 10 minutes)
 
 1. **Telegram bot.** In Telegram, message @BotFather, send `/newbot`, pick a name, and copy the token it gives you. Then send any message to your new bot, open `https://api.telegram.org/bot<TOKEN>/getUpdates` in a browser and copy the number after `"chat":{"id":`.

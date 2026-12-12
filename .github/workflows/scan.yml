@@ -27,6 +27,7 @@ jobs:
           SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
           ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
           ALERT_ON_ERRORS: "1"
+          LINKEDIN_FORCE: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}  # manual runs always include LinkedIn
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python scanner/scan.py
       - name: Save state
